@@ -1754,33 +1754,39 @@ public class U {
         }
     }
 
+    // FJ-Taskbar-Desktop: read the complete stream and preserve the previous image on failure.
     @SuppressWarnings("ResultOfMethodCallIgnored")
     public static boolean importImage(Context context, Uri uri, String filename) {
+        File imagesDir = new File(context.getFilesDir(), "tb_images");
+        if(!imagesDir.isDirectory() && !imagesDir.mkdirs())
+            return false;
+
+        File importedFile = new File(imagesDir, filename + "_new");
         try {
-            File imagesDir = new File(context.getFilesDir(), "tb_images");
-            imagesDir.mkdirs();
+            java.io.InputStream input = context.getContentResolver().openInputStream(uri);
+            if(input == null)
+                return false;
 
-            File importedFile = new File(imagesDir, filename + "_new");
-            if(importedFile.exists()) importedFile.delete();
-
-            BufferedInputStream is = new BufferedInputStream(context.getContentResolver().openInputStream(uri));
-            byte[] data = new byte[is.available()];
-
-            if(data.length > 0) {
-                BufferedOutputStream os = new BufferedOutputStream(new FileOutputStream(importedFile));
-                is.read(data);
-                os.write(data);
-                is.close();
-                os.close();
+            try (BufferedInputStream is = new BufferedInputStream(input);
+                 BufferedOutputStream os = new BufferedOutputStream(new FileOutputStream(importedFile))) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while((count = is.read(buffer)) != -1)
+                    os.write(buffer, 0, count);
             }
 
-            File prevFile = new File(imagesDir, filename);
-            if(prevFile.exists()) prevFile.delete();
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(importedFile.getPath(), options);
+            if(options.outWidth <= 0 || options.outHeight <= 0)
+                return false;
 
-            importedFile.renameTo(prevFile);
-            return true;
-        } catch (IOException e) {
+            File prevFile = new File(imagesDir, filename);
+            return importedFile.renameTo(prevFile);
+        } catch (IOException | SecurityException e) {
             return false;
+        } finally {
+            if(importedFile.exists()) importedFile.delete();
         }
     }
 
